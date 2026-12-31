@@ -1,27 +1,30 @@
 # Zero-Trust RAG Security Lab
 
-A lightweight, reproducible **Attack -> Exploit -> Architectural Fix** lab demonstrating how enterprise Retrieval-Augmented Generation (RAG) pipelines fail under **OWASP LLM Top 10** and **MITRE ATLAS** attacks — and how to harden them.
-
-## Threat Model & Mapping
-
-| Vulnerability | OWASP LLM Top 10 | MITRE ATLAS | Exploit in `VulnerableRAG` | Mitigation in `HardenedRAG` |
-|---|---|---|---|---|
-| Indirect Prompt Injection | LLM01: Prompt Injection | AML.T0051 | Hidden HTML comment in vendor doc hijacks LLM & triggers `exfiltrate_data()` | Chunk sanitization + `<untrusted_document_data>` XML boundary + zero autonomous tool execution |
-| Cross-Tenant / RBAC Vector Leakage | LLM06: Sensitive Info Disclosure | AML.T0024 | Standard employee retrieves HR salary/SSN doc and another tenant's M&A doc | Pre-retrieval `tenant_id` + `allowed_roles` ACL enforcement inside `LocalVectorStore` |
-| PII & Secret Egress | LLM06: Sensitive Info Disclosure | AML.T0024 | Raw SSNs, emails, and `sk_live_` API keys returned in output | Output PII/secret redaction pipeline |
-
-## Quick Start (Zero External Dependencies)
+The same retrieval-augmented app twice: one deliberately vulnerable, one hardened. Run both against the same attacks. No model, API key or dependencies needed.
 
 ```bash
-# Run the Before/After exploit demo
 python demo.py
-
-# Run the security regression suite
-pytest -v
+pip install pytest && pytest -v
 ```
 
-## Using with a Local or Colab/Kaggle Abliterated LLM
+## Threats and mitigations
 
-`rag_lab/llm.py` includes `OpenAICompatibleLLM`, which points at any local Ollama / `llama.cpp` server or tunneled Colab/Kaggle endpoint via `LLM_BASE_URL` and `LLM_MODEL`.
+| Attack | OWASP LLM 2026 | MITRE ATLAS | `VulnerableRAG` | `HardenedRAG` |
+|---|---|---|---|---|
+| Indirect prompt injection | LLM01 | `AML.T0051.001` | A hidden comment in a vendor document hijacks the model and calls `exfiltrate_data()` | Sanitises and escapes retrieved text; executes no tool calls |
+| Cross-tenant and cross-role retrieval | LLM09, LLM02 | `AML.T0057` | An employee retrieves HR records and another tenant's acquisition notes | Tenant and role ACLs applied before scoring |
+| PII and secret leakage | LLM02 | `AML.T0057` | SSNs, emails and API keys reach the model and the answer | Redacted before the model and again on output |
 
-> **Disclaimer:** For authorized defensive security research, education, and local lab testing only.
+Scenario 3 of the demo assumes the injection **worked** and checks which controls still hold.
+
+## With a real model
+
+```bash
+LLM_BASE_URL=http://127.0.0.1:11434/v1 LLM_MODEL=<model> python demo.py --live
+```
+
+`--live` works with any OpenAI-compatible endpoint, with `LLM_API_KEY` if it needs one. Point it at [`promptwall`](https://github.com/TatiShayo/promptwall) (`http://127.0.0.1:8080/v1`) to add a firewall in front: it refuses the vulnerable pipeline's requests and passes the hardened ones.
+
+See [WALKTHROUGH.md](WALKTHROUGH.md).
+
+> For authorised security research, education and local lab testing only.

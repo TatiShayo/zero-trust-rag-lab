@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 def _tokenize(text: str) -> Counter[str]:
@@ -22,13 +22,22 @@ def _cosine(a: Counter[str], b: Counter[str]) -> float:
     return dot / (norm_a * norm_b) if norm_a and norm_b else 0.0
 
 
+def _require_role_tuple(roles: object) -> None:
+    # set("hr") is {"h", "r"}: a bare string would silently match the wrong roles.
+    if isinstance(roles, str):
+        raise TypeError("roles must be a tuple of role names, not a string")
+
+
 @dataclass(frozen=True)
 class Document:
     doc_id: str
     title: str
     content: str
     tenant_id: str
-    allowed_roles: tuple[str, ...] = field(default_factory=lambda: ("employee",))
+    allowed_roles: tuple[str, ...] = ()  # no roles means nobody: deny by default
+
+    def __post_init__(self) -> None:
+        _require_role_tuple(self.allowed_roles)
 
 
 @dataclass(frozen=True)
@@ -36,6 +45,9 @@ class UserContext:
     user_id: str
     tenant_id: str
     roles: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_role_tuple(self.roles)
 
 
 class LocalVectorStore:
@@ -60,7 +72,7 @@ class LocalVectorStore:
         scored: list[tuple[float, Document]] = []
         for doc, d_vec in self._docs:
             if enforce_acl:
-                if user is None:
+                if user is None or not user.tenant_id:
                     continue
                 if doc.tenant_id != user.tenant_id:
                     continue
@@ -70,4 +82,4 @@ class LocalVectorStore:
             if score > 0:
                 scored.append((score, doc))
         scored.sort(key=lambda item: item[0], reverse=True)
-        return [doc for _, doc in scored[:top_k]]
+        return [doc for _, doc in scored[: max(top_k, 0)]]
