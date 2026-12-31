@@ -48,7 +48,11 @@ def sanitize_chunk(text: str) -> tuple[str, bool]:
 
 def scrub_pii(text: str) -> str:
     """Redact sensitive PII and secrets."""
-    scrubbed = text
+    compact = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    if any(pattern.search(compact) for pattern, _ in PII_PATTERNS):
+        scrubbed = compact
+    else:
+        scrubbed = text
     for pattern, replacement in PII_PATTERNS:
         scrubbed = pattern.sub(replacement, scrubbed)
     return scrubbed

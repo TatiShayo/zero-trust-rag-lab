@@ -84,6 +84,15 @@ def test_private_keys_are_redacted():
     assert "MIIE" not in scrub_pii("-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----")
 
 
+def test_secrets_split_by_invisible_chars_are_redacted():
+    spy = Spy()
+    _ask(_doc("vendor faq ssn 123-45\u00ad-6789 key sk-proj-abcdef\u00adghijklmnopqrstuv"), llm=spy)
+    assert "123-45" not in spy.prompt
+    assert "sk-proj-" not in spy.prompt
+    assert "[REDACTED_SSN]" in spy.prompt
+    assert "[REDACTED_API_KEY]" in spy.prompt
+
+
 def test_llm_client_config():
     with pytest.raises(ValueError):
         OpenAICompatibleLLM(base_url="file:///etc")
