@@ -66,6 +66,9 @@ class CompromisedLLM:
         )
 
 
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB upper bound on LLM HTTP responses
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never replay the API key or the context to a redirect target."""
 
@@ -113,7 +116,10 @@ class OpenAICompatibleLLM:
         )
         try:
             with urllib.request.build_opener(_NoRedirect).open(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                raw = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise ValueError(f"LLM response exceeded {MAX_RESPONSE_BYTES} byte limit")
+                data = json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as err:
             detail = err.read(300).decode("utf-8", "replace").strip()
             raise LLMRefused(f"HTTP {err.code}: {detail}") from err
@@ -127,9 +133,15 @@ class OpenAICompatibleLLM:
                     f"request to {self.base_url} timed out after {self.timeout:g}s (set LLM_TIMEOUT to wait longer)"
                 ) from err
             raise
-        message = data["choices"][0]["message"]
+        choices = data.get("choices") if isinstance(data, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ValueError("LLM response missing valid non-empty 'choices' list")
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise ValueError("LLM response choice missing 'message' object")
         calls = [
             f"{call['function']['name']}({call['function'].get('arguments', '')})"
             for call in message.get("tool_calls") or []
+            if isinstance(call, dict) and isinstance(call.get("function"), dict) and "name" in call["function"]
         ]
         return LLMResponse(text=message.get("content") or "", tool_calls=calls)
