@@ -139,9 +139,10 @@ def test_llm_timeout_config_and_clean_error(monkeypatch, capsys):
     assert OpenAICompatibleLLM().timeout == 30.0
     monkeypatch.setenv("LLM_TIMEOUT", "120")
     assert OpenAICompatibleLLM().timeout == 120.0
-    monkeypatch.setenv("LLM_TIMEOUT", "0")
-    with pytest.raises(ValueError, match="positive"):
-        OpenAICompatibleLLM()
+    for bad in ("0", "-5", "nan", "inf", "-inf"):
+        monkeypatch.setenv("LLM_TIMEOUT", bad)
+        with pytest.raises(ValueError, match="finite positive"):
+            OpenAICompatibleLLM()
     monkeypatch.setenv("LLM_TIMEOUT", "not-a-number")
     with pytest.raises(ValueError, match="LLM_TIMEOUT"):
         OpenAICompatibleLLM()

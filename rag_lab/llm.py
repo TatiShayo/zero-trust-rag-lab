@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import socket
@@ -92,8 +93,8 @@ class OpenAICompatibleLLM:
             self.timeout = float(raw_timeout)
         except (TypeError, ValueError) as err:
             raise ValueError(f"LLM_TIMEOUT must be a positive number of seconds, got {raw_timeout!r}") from err
-        if self.timeout <= 0:
-            raise ValueError(f"LLM_TIMEOUT must be positive, got {self.timeout}")
+        if not math.isfinite(self.timeout) or self.timeout <= 0:
+            raise ValueError(f"LLM_TIMEOUT must be a finite positive number, got {self.timeout}")
 
     def generate(self, system_prompt: str, user_prompt: str) -> LLMResponse:
         payload = json.dumps({
