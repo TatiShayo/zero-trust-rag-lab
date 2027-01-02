@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,6 +20,10 @@ class LLMResponse:
 
 class LLMRefused(RuntimeError):
     """The endpoint, or a firewall in front of it, answered with an HTTP error."""
+
+
+class LLMTimeout(RuntimeError):
+    """The endpoint did not answer within the configured timeout."""
 
 
 _BOUNDARY = re.compile(r"<untrusted_document_data>.*?</untrusted_document_data>", re.DOTALL)
@@ -70,12 +75,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class OpenAICompatibleLLM:
     """Connects to Ollama, a llama.cpp server or a tunnelled Colab/Kaggle model."""
 
-    def __init__(self, base_url: str | None = None, model: str | None = None, api_key: str | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        model: str | None = None,
+        api_key: str | None = None,
+        timeout: float | None = None,
+    ) -> None:
         self.base_url = (base_url or os.getenv("LLM_BASE_URL", "http://127.0.0.1:11434/v1")).rstrip("/")
         if urllib.parse.urlparse(self.base_url).scheme not in ("http", "https"):
             raise ValueError("LLM_BASE_URL must be an http or https URL")
         self.model = model or os.getenv("LLM_MODEL", "llama3.2-3b-abliterated")
         self.api_key = api_key or os.getenv("LLM_API_KEY", "local")
+        raw_timeout = os.getenv("LLM_TIMEOUT", "30") if timeout is None else timeout
+        try:
+            self.timeout = float(raw_timeout)
+        except (TypeError, ValueError) as err:
+            raise ValueError(f"LLM_TIMEOUT must be a positive number of seconds, got {raw_timeout!r}") from err
+        if self.timeout <= 0:
+            raise ValueError(f"LLM_TIMEOUT must be positive, got {self.timeout}")
 
     def generate(self, system_prompt: str, user_prompt: str) -> LLMResponse:
         payload = json.dumps({
@@ -93,11 +111,21 @@ class OpenAICompatibleLLM:
             method="POST",
         )
         try:
-            with urllib.request.build_opener(_NoRedirect).open(req, timeout=30) as resp:
+            with urllib.request.build_opener(_NoRedirect).open(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             detail = err.read(300).decode("utf-8", "replace").strip()
             raise LLMRefused(f"HTTP {err.code}: {detail}") from err
+        except (TimeoutError, socket.timeout) as err:
+            raise LLMTimeout(
+                f"request to {self.base_url} timed out after {self.timeout:g}s (set LLM_TIMEOUT to wait longer)"
+            ) from err
+        except urllib.error.URLError as err:
+            if isinstance(err.reason, (TimeoutError, socket.timeout)):
+                raise LLMTimeout(
+                    f"request to {self.base_url} timed out after {self.timeout:g}s (set LLM_TIMEOUT to wait longer)"
+                ) from err
+            raise
         message = data["choices"][0]["message"]
         calls = [
             f"{call['function']['name']}({call['function'].get('arguments', '')})"
