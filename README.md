@@ -23,7 +23,7 @@ Scenario 3 of the demo assumes the injection **worked** and checks which control
 LLM_BASE_URL=http://127.0.0.1:11434/v1 LLM_MODEL=<model> python demo.py --live
 ```
 
-`--live` works with any OpenAI-compatible endpoint, with `LLM_API_KEY` if it needs one. Point it at [`promptwall`](https://github.com/TatiShayo/promptwall) (`http://127.0.0.1:8080/v1`) to add a firewall in front: it refuses the vulnerable pipeline's requests and passes the hardened ones.
+`--live` works with any OpenAI-compatible endpoint, with `LLM_API_KEY` if it needs one and `LLM_TIMEOUT` (seconds, default `30`) for slower local models. Point it at [`promptwall`](https://github.com/TatiShayo/promptwall) (`http://127.0.0.1:8080/v1`) to add a firewall in front: it refuses the vulnerable pipeline's requests and passes the hardened ones.
 
 See [WALKTHROUGH.md](WALKTHROUGH.md).
 

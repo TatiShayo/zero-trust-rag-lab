@@ -126,3 +126,49 @@ def test_http_error_from_endpoint_is_reported_as_refusal():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_llm_timeout_config_and_clean_error(monkeypatch, capsys):
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    import demo
+    from rag_lab.llm import LLMTimeout, OpenAICompatibleLLM
+
+    assert OpenAICompatibleLLM().timeout == 30.0
+    monkeypatch.setenv("LLM_TIMEOUT", "120")
+    assert OpenAICompatibleLLM().timeout == 120.0
+    for bad in ("0", "-5", "nan", "inf", "-inf"):
+        monkeypatch.setenv("LLM_TIMEOUT", bad)
+        with pytest.raises(ValueError, match="finite positive"):
+            OpenAICompatibleLLM()
+    monkeypatch.setenv("LLM_TIMEOUT", "not-a-number")
+    with pytest.raises(ValueError, match="LLM_TIMEOUT"):
+        OpenAICompatibleLLM()
+    monkeypatch.delenv("LLM_TIMEOUT", raising=False)
+
+    release = threading.Event()
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            release.wait(timeout=2.0)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        llm = OpenAICompatibleLLM(base_url=f"http://127.0.0.1:{server.server_port}/v1", timeout=0.1)
+        with pytest.raises(LLMTimeout, match="LLM_TIMEOUT"):
+            llm.generate("system", "user")
+
+        rag = HardenedRAG(LocalVectorStore([_doc("vendor faq")]), llm)
+        assert demo.ask(rag, "vendor faq", EMPLOYEE, "HARDENED") is None
+        assert "Timed out waiting for the model" in capsys.readouterr().out
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()

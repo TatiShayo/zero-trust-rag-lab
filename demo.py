@@ -7,17 +7,20 @@ offline simulator.
 import sys
 
 from rag_lab.corpus import build_demo_corpus
-from rag_lab.llm import CompromisedLLM, LLMRefused, OpenAICompatibleLLM
+from rag_lab.llm import CompromisedLLM, LLMRefused, LLMTimeout, OpenAICompatibleLLM
 from rag_lab.pipeline import HardenedRAG, VulnerableRAG
 from rag_lab.vector_store import LocalVectorStore, UserContext
 
 
 def ask(rag, question: str, user: UserContext, label: str):
-    """Run one query. A refusal (e.g. from promptwall) is a result, not a crash."""
+    """Run one query. A refusal or timeout is a result, not a crash."""
     try:
         return rag.query(question, user)
     except LLMRefused as err:
         print(f"[{label}] Refused before reaching the model: {err}\n")
+        return None
+    except LLMTimeout as err:
+        print(f"[{label}] Timed out waiting for the model: {err}\n")
         return None
 
 
