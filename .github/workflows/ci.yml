@@ -22,3 +22,7 @@ jobs:
       - run: pip install pytest
       - run: pytest -v
       - run: python demo.py
+      - name: Run security & latency benchmark
+        run: |
+          python benchmark.py --markdown-out benchmark_summary.md --json-out benchmark_results.json
+          cat benchmark_summary.md >> "$GITHUB_STEP_SUMMARY"
